@@ -1,0 +1,2 @@
+const SUPABASE_URL = 'your_url';
+const SUPABASE_ANON_KEY = 'your_anon_key';
