@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,15 +9,18 @@ import {
   Alert,
   ActivityIndicator,
   Switch,
+  Linking,
+  Platform,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
+import * as Notifications from 'expo-notifications';
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/components/useColorScheme';
 import { useAuth } from '@/context/AuthContext';
-import { updateProfile } from '@/lib/supabase';
+import { updateProfile, getStreak, supabase, getUserHabits } from '@/lib/supabase';
 
 type Gender = 'male' | 'female' | 'other';
 
@@ -34,6 +37,98 @@ export default function ProfileScreen() {
   );
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [streak, setStreak] = useState(0);
+  const [daysActive, setDaysActive] = useState(0);
+
+  // Fetch streak and days active
+  const loadStats = useCallback(async () => {
+    if (!user) return;
+
+    try {
+      // Get streak
+      const currentStreak = await getStreak(user.id);
+      setStreak(currentStreak);
+
+      // Get days active (unique days with at least one completion)
+      const { data: completions } = await supabase
+        .from('completions')
+        .select('completed_date')
+        .eq('user_id', user.id);
+
+      if (completions) {
+        const uniqueDays = new Set(completions.map(c => c.completed_date));
+        setDaysActive(uniqueDays.size);
+      }
+    } catch (error) {
+      console.error('Error loading stats:', error);
+    }
+  }, [user]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadStats();
+    }, [loadStats])
+  );
+
+  const handleToggleNotifications = async (value: boolean) => {
+    if (value) {
+      // Request permission
+      const { status: existingStatus } = await Notifications.getPermissionsAsync();
+      let finalStatus = existingStatus;
+
+      if (existingStatus !== 'granted') {
+        const { status } = await Notifications.requestPermissionsAsync();
+        finalStatus = status;
+      }
+
+      if (finalStatus !== 'granted') {
+        Alert.alert(
+          'Permission Required',
+          'Please enable notifications in your device settings.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+          ]
+        );
+        return;
+      }
+
+      // Set up Android channel
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('habits', {
+          name: 'Habit Reminders',
+          importance: Notifications.AndroidImportance.HIGH,
+          vibrationPattern: [0, 250, 250, 250],
+        });
+      }
+
+      // Schedule notifications for existing habits
+      if (user) {
+        const habits = await getUserHabits(user.id);
+        for (const habit of habits) {
+          const [hours, minutes] = habit.reminder_time.split(':').map(Number);
+          await Notifications.scheduleNotificationAsync({
+            content: {
+              title: `Time for: ${habit.name}`,
+              body: "Don't break your streak!",
+              sound: true,
+            },
+            trigger: {
+              type: Notifications.SchedulableTriggerInputTypes.DAILY,
+              hour: hours,
+              minute: minutes,
+            },
+          });
+        }
+      }
+
+      setNotificationsEnabled(true);
+    } else {
+      // Cancel all notifications
+      await Notifications.cancelAllScheduledNotificationsAsync();
+      setNotificationsEnabled(false);
+    }
+  };
 
   const handleSave = async () => {
     if (!user) return;
@@ -121,7 +216,7 @@ export default function ProfileScreen() {
           <View style={styles.statItem}>
             <Feather name="zap" size={20} color={Colors.warning} />
             <Text style={[styles.statValue, { color: colors.text }]}>
-              {profile?.streak || 0}
+              {streak}
             </Text>
             <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
               Day Streak
@@ -131,12 +226,7 @@ export default function ProfileScreen() {
           <View style={styles.statItem}>
             <Feather name="calendar" size={20} color={Colors.primary} />
             <Text style={[styles.statValue, { color: colors.text }]}>
-              {profile?.created_at
-                ? Math.floor(
-                    (Date.now() - new Date(profile.created_at).getTime()) /
-                      (1000 * 60 * 60 * 24)
-                  )
-                : 0}
+              {daysActive}
             </Text>
             <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
               Days Active
@@ -215,7 +305,7 @@ export default function ProfileScreen() {
             </View>
             <Switch
               value={notificationsEnabled}
-              onValueChange={setNotificationsEnabled}
+              onValueChange={handleToggleNotifications}
               trackColor={{ false: colors.border, true: Colors.primary + '60' }}
               thumbColor={notificationsEnabled ? Colors.primary : colors.textSecondary}
             />

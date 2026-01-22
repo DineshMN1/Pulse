@@ -13,10 +13,12 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
 import { useColorScheme } from '@/components/useColorScheme';
 import { useAuth } from '@/context/AuthContext';
+import { getUserHabits } from '@/lib/supabase';
 
 type Mode = 'login' | 'signup';
 
@@ -30,6 +32,7 @@ export default function AuthScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async () => {
@@ -45,11 +48,24 @@ export default function AuthScreen() {
 
     setLoading(true);
     try {
+      let userData;
       if (mode === 'login') {
-        await signIn(email, password);
+        userData = await signIn(email, password);
       } else {
-        await signUp(email, password, name);
+        userData = await signUp(email, password, name);
       }
+
+      // Check if user already has habits (for returning users)
+      if (mode === 'login' && userData?.user?.id) {
+        const existingHabits = await getUserHabits(userData.user.id);
+        if (existingHabits && existingHabits.length > 0) {
+          // User has habits, go directly to home
+          router.replace('/(tabs)');
+          return;
+        }
+      }
+
+      // New user or no habits yet, go to habit selection
       router.replace('/select-habits');
     } catch (error: any) {
       Alert.alert('Error', error.message || 'Something went wrong');
@@ -99,6 +115,8 @@ export default function AuthScreen() {
                   value={name}
                   onChangeText={setName}
                   autoCapitalize="words"
+                  autoComplete="name"
+                  textContentType="name"
                 />
               </View>
             )}
@@ -120,26 +138,44 @@ export default function AuthScreen() {
                 onChangeText={setEmail}
                 keyboardType="email-address"
                 autoCapitalize="none"
+                autoComplete="email"
+                textContentType="emailAddress"
               />
             </View>
 
             <View style={styles.inputGroup}>
               <Text style={[styles.label, { color: colors.textSecondary }]}>Password</Text>
-              <TextInput
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: colors.card,
-                    color: colors.text,
-                    borderColor: colors.border,
-                  },
-                ]}
-                placeholder="Min 6 characters"
-                placeholderTextColor={colors.textSecondary}
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-              />
+              <View style={styles.passwordContainer}>
+                <TextInput
+                  style={[
+                    styles.input,
+                    styles.passwordInput,
+                    {
+                      backgroundColor: colors.card,
+                      color: colors.text,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                  placeholder="Min 6 characters"
+                  placeholderTextColor={colors.textSecondary}
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                  autoComplete={mode === 'signup' ? 'password-new' : 'password'}
+                  textContentType={mode === 'signup' ? 'newPassword' : 'password'}
+                />
+                <TouchableOpacity
+                  style={styles.passwordToggle}
+                  onPress={() => setShowPassword(!showPassword)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Feather
+                    name={showPassword ? 'eye-off' : 'eye'}
+                    size={20}
+                    color={colors.textSecondary}
+                  />
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* Submit Button */}
@@ -217,6 +253,19 @@ const styles = StyleSheet.create({
     padding: Layout.spacing.md,
     fontSize: Layout.fontSize.md,
     height: 52,
+  },
+  passwordContainer: {
+    position: 'relative',
+  },
+  passwordInput: {
+    paddingRight: 50,
+  },
+  passwordToggle: {
+    position: 'absolute',
+    right: Layout.spacing.md,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
   },
   submitButton: {
     height: 52,

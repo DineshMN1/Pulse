@@ -7,8 +7,8 @@ interface AuthContextType {
   profile: Profile | null;
   session: Session | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string, name: string) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<{ user: User | null; session: Session | null }>;
+  signUp: (email: string, password: string, name: string) => Promise<{ user: User | null; session: Session | null }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -72,6 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw error;
     }
     // Profile will be loaded by auth state change listener
+    return { user: data.user, session: data.session };
   };
 
   const handleSignUp = async (email: string, password: string, name: string) => {
@@ -107,6 +108,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(data.user);
       setSession(data.session);
     }
+
+    return { user: data.user, session: data.session };
   };
 
   const handleSignOut = async () => {
