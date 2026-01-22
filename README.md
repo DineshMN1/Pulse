@@ -37,7 +37,7 @@ A minimal habit tracking app built with React Native (Expo) and Supabase.
 
 ```bash
 # Clone the repo
-git clone https://github.com/yourusername/pulse.git
+git clone https://github.com/DineshMn1/pulse.git
 cd pulse
 
 # Install dependencies
